@@ -355,6 +355,25 @@ std::string FindActivatedNpcNameExcluding(const std::string& candidateName,
 //   3. otherwise the current conversation partner.
 // Done here rather than in Papyrus because Cassiopeia's FindStr is
 // case-sensitive ("noel" would never match "Noel").
+// The game's text box has been turning a typed '?' into '6' ("what about
+// you, Sarah6"). Earlier sessions got '?' through fine, so this is a
+// workaround, not a root-cause fix: a '6' stuck straight onto the end of a
+// word (letter before it, then space/punctuation/end) is put back to '?'.
+// Real numbers ("6 people", "X-6", "16") don't match.
+std::string RepairQuestionMarks(std::string text)
+{
+    for (size_t i = 1; i < text.size(); ++i) {
+        if (text[i] != '6') continue;
+        const unsigned char prev = static_cast<unsigned char>(text[i - 1]);
+        const bool afterLetter = std::isalpha(prev) != 0;
+        const bool atWordEnd = (i + 1 == text.size()) ||
+            text[i + 1] == ' ' || text[i + 1] == '\'' || text[i + 1] == '"' ||
+            text[i + 1] == '!' || text[i + 1] == '.' || text[i + 1] == ',';
+        if (afterLetter && atWordEnd) text[i] = '?';
+    }
+    return text;
+}
+
 std::string ResolveInputTargetName(const std::string& text, std::uint32_t crosshairFormId,
                                    const std::string& currentSpeaker)
 {
@@ -1507,7 +1526,7 @@ void RunConversationLoop(const std::string& startNonce, std::uint64_t myGenerati
             }
 
             if (currentType == "player_input") {
-                std::string playerInput = ReadIniValue("request", "player_input", "");
+                std::string playerInput = RepairQuestionMarks(ReadIniValue("request", "player_input", ""));
                 std::string speaker = ReadIniValue("request", "speaker", "Unknown");
                 REX::INFO("UNITY: Player said: {}", playerInput);
 

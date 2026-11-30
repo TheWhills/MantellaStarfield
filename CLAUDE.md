@@ -235,11 +235,11 @@ Two confirmed paths that left `IsAccumulating = True` forever (G dead until relo
 
 Suspected third path: `TextInputMenu` cancelled (returns `""`) — verify it goes through the same reset.
 
-### 6.4 Mid-conversation target redirect (designed, not built)
-Today, once G starts a conversation with Sarah, you can't G-address Noel without ending it. Agreed design: redirect on **crosshair target at submit time** or **name in the message** — *not* proximity. Longer term this becomes "ConversationActive means input is open," with the server choosing responders from the whole roster (would need `chat.php` to accept a roster and pick server-side, like rechat already does — unconfirmed).
+### 6.4 Per-message responder + facing — BUILT (needs in-game test)
+Each player message now picks its own responder in `ResolveInputTargetName()` (main.cpp): an activated NPC **addressed** by name (at the start, optionally after hey/hi/ok/well…, or after the last comma at the end; case-insensitive; possessives like "Noel's" don't count), else the activated NPC under the crosshair (Papyrus sends `request.crosshair_refid` with each message), else the current partner. Unit-tested on 13 phrasings. Facing in scene mode now follows `LastSayActor`: face the previous NPC speaker, or the player if the player spoke last (`LastSayActor` is cleared on player input). Confirmed in game: name-addressing routes the reply, bodies turn correctly. Heads still snapped to the player (scene head-tracking), so `AimHeads()` now calls `Actor.SetLookAt()` right after `ForceStart()`/`Say()` (speaker looks at target; an NPC target looks back), and `ClearHeads()` calls `ClearLookAt()` on player input, conversation end and bored_end. Head fix not yet tested in game.
 
-### 6.5 NPCs don't "hear" each other's rechat lines
-Noel and Walter can reply to each other, but Sarah later acts unaware. Suspect: `chat.php` builds context via `DataEventLog(contextHistory, $targetNpc)` where `$targetNpc` = profile or `extractDialogueTarget(message)` — history may be filtered per-target. **Uninvestigated.**
+### 6.5 NPCs don't "hear" each other — ROOT CAUSE FOUND AND FIXED (needs in-game test)
+UNITYServer stores every NPC line with an `utterance_id` and `delivery_state='pending'`. `DataEventLog()` only shows lines with `delivery_state='spoken'` (`unityBuildEventlogDeliveryVisibilitySql`), so **no NPC line ever reached any NPC's history or memory**, including the speaker's own. Only player inputs were visible. The client must acknowledge each played line: `POST /UNITYServer/speech_delivery.php` with `{"utterance_id":"utt_…","delivery_state":"spoken"}` (CHIM/STOBE do this). Fix: the uid travels stream → work line (`hash|voice|speaker|uid|subtitle`) → watcher → queue `utterance_id` → `PlayQueuedLine` posts "spoken" (async) as the line starts. Verified against the real server code: pending=invisible, after POST=visible + memory row. Secondary, unfixed: the server labels lines `(talking to: Player)` when the LLM gives no listener.
 
 ### 6.6 Other known issues
 - `ActivateLips COPY FAILED` on `00666A79` (file in use), intermittent.
@@ -365,3 +365,40 @@ cd C:\Users\elija\MantellaStarfield\src ; python unity_wem_gen.py
 - `MAX_RECHAT_DEPTH = 10` client-side cap regardless of server math.
 - Manual activation + cosave persistence (`AgentCountRecord`).
 - Voice: `*_voices.csv` per game, voice type → sample file + transcript for cloning.
+
+
+## Session notes (2026-10-13, late)
+- Server reply labels fixed: `processor/chat.php` now passes `stream_listener => $speaker`, so NPC replies to the player log as `(talking to: Player)` instead of the formatter's "only other NPC" guess (`stobeInferDialogueTargetForLog`). Applied by `unity_server_rebuild/fix_reply_labels.sh`, also run by the rebuild. Confirmed in game.
+- Esc: while typing, cancels the draft only (WaitingForInput restored); Esc again ends the conversation.
+- Idle chats: `GetFacingTarget()` now tries `LastSayActor`, then both scene slots, then `NearestOtherActivatedActor()` (within 1500 units), then the player. Fixes the opener facing the player. Bored lines also set `LastSayActor` and call `AimHeads`.
+- `RepairQuestionMarks()` (main.cpp): '6' glued to the end of a word becomes '?'. A workaround for the text box producing '6' for '?'; earlier sessions got '?' through fine.
+- World-state addenda re-seed (152 rows) is inert for UNITY: addenda only apply when `world_state_query_result` has rows, which only the Kenshi client sends, and only to world-knowledge topics (cleared). Not worth patching.
+
+
+## Current state (2026-11-29)
+**Working in game (confirmed):**
+- "UNITY ready" status, voices, lips and subtitles on the right speaker.
+- NPC memory of what was said, via speech-delivery reports.
+- Rechat chains between NPCs.
+- Per-message responder: addressing an NPC by name, or crosshair-targeting it, routes the reply to that NPC.
+- Correct `(talking to:)` labels after the server patch `server/fix_reply_labels.sh`.
+- Bodies turn to the NPC being answered.
+
+**Built, awaiting in-game confirmation:**
+- Esc cancels the draft instead of ending the conversation.
+- Idle-chat opener faces the other NPC.
+- `?` repair: a '6' glued to the end of a word becomes '?'.
+- The rechat hop labels lines answering the player as `(talking to: Player)`, together with the server setting `PLAYER_NAME=Player`.
+
+**Known gaps:**
+- Heads drift back to the player between lines (engine idle head-tracking). Proper fix: a listener alias plus a held scene in the Creation Kit, or setting the dialogue target natively (Ghidra item).
+- Hooks use raw 1.16.244 offsets. Move them to Address Library IDs before wider release.
+- Rangroo packaging is not done.
+
+**Paths:** the game moved to `D:\SteamLibrary\steamapps\common\Starfield` in Nov 2026. Check `unity_wem_gen.ini` StarfieldDir and the Papyrus compile commands.
+
+**Repo layout:**
+- `src/`: plugin.
+- `papyrus/`: the script, and the source of truth. Copy it to `Data\Scripts\Source\User` to compile.
+- `build/`: example configs and Rangroo README.
+- `server/`: UNITYServer rebuild kit. `local_voice_ids.sql` is never committed.

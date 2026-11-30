@@ -703,7 +703,13 @@ void SendUnityConversation(const std::string& npcProfile,
   // readability with SendUnityBoredEvent's own explicit initiator
   // override right below.
   t->eventType = "inputtext";
-  t->addressee = "";
+  // The NPC is answering the player, so the follow-up hop tells the next
+  // NPC that ("Sarah Morgan: You? (talking to: Player)"). Without it, Noel
+  // read Sarah's "You?" as aimed at her and answered "Me? Oh, I'm good".
+  // Safe now that the server's PLAYER_NAME is "Player" (seed), so rechat.php
+  // treats this as the player and never picks it as a responder - the
+  // reason this used to be left empty. A name detected in the line still wins.
+  t->addressee = "Player";
   t->initiator = "";
   CreateThread(NULL, 0, ConversationThread, t, 0, NULL);
 }
