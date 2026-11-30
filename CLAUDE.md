@@ -400,5 +400,5 @@ cd C:\Users\elija\MantellaStarfield\src ; python unity_wem_gen.py
 **Repo layout:**
 - `src/`: plugin.
 - `papyrus/`: the script, and the source of truth. Copy it to `Data\Scripts\Source\User` to compile.
-- `build/`: example configs and Rangroo README.
+- `config/`: example configs and Rangroo README.
 - `server/`: UNITYServer rebuild kit. `local_voice_ids.sql` is never committed.
